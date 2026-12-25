@@ -49,9 +49,9 @@ then
 	fi
 fi
 
-# Clean previous build artifacts and compile writer natively
-make clean
-make
+# Clean previous build artifacts and compile writer natively, the make parts are deleted in assigment3part1
+#make clean
+#make
 
 for i in $( seq 1 $NUMFILES)
 do

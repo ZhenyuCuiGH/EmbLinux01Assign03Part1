@@ -1,4 +1,8 @@
 #include "systemcalls.h"
+#include <stdlib.h>
+#include <sys/wait.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 /**
  * @param cmd the command to execute with system()
@@ -16,8 +20,29 @@ bool do_system(const char *cmd)
  *   and return a boolean true if the system() call completed with success
  *   or false() if it returned a failure
 */
+    bool result = false; //return value of do_system
+    int  ret = -1; //return value from system()
 
-    return true;
+    if (cmd == NULL)
+    {
+        result = false;
+    }
+    else
+    {
+        ret = system (cmd);
+
+        if(ret == -1)
+        {
+            result = false;
+        }
+        //check whether it exited normally and it exited with no error
+        else if( (WIFEXITED(ret)) && (WEXITSTATUS(ret) == 0))
+        {
+            result = true;
+        }
+    }
+    
+    return result;
 }
 
 /**
@@ -47,7 +72,7 @@ bool do_exec(int count, ...)
     command[count] = NULL;
     // this line is to avoid a compile warning before your implementation is complete
     // and may be removed
-    command[count] = command[count];
+    //command[count] = command[count];
 
 /*
  * TODO:
@@ -58,10 +83,46 @@ bool do_exec(int count, ...)
  *   as second argument to the execv() command.
  *
 */
+    //flush the standard output buffer
+    //Forces any pending printf() text waiting in memory to print immediately before cloning the process. 
+    //Without this, fork() copies the buffered text into the child process, causing test output to print twice.
+    fflush(stdout);
 
+    //fork() returns -1 if creating the child failed, 
+    //0 inside the newly created child process, and the child's positive Process ID (PID) inside the parent process.
+    pid_t pid = fork();
+
+    //if fork failed
+    if (pid == -1) 
+    {
+        va_end(args);
+        return false;
+    }
+    //if it is a child process 
+    else if (pid == 0) 
+    {
+        //int execv(const char *pathname, char *const argv[])
+        execv(command[0], command);
+        exit(EXIT_FAILURE);
+    }
+
+    int status;
+    //Pauses the parent process until the specific child (pid) finishes running, 
+    //writing its termination details into status, 0 means default blocking behavior.
+    pid_t wait_ret = waitpid(pid, &status, 0);
     va_end(args);
 
-    return true;
+    if (wait_ret == -1) 
+    {
+        return false;
+    }
+
+    if ((WIFEXITED(status)) && (WEXITSTATUS(status) == 0)) 
+    {
+        return true;
+    }
+
+    return false;
 }
 
 /**
@@ -82,7 +143,7 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
     command[count] = NULL;
     // this line is to avoid a compile warning before your implementation is complete
     // and may be removed
-    command[count] = command[count];
+    //command[count] = command[count];
 
 
 /*
@@ -92,8 +153,51 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
  *   The rest of the behaviour is same as do_exec()
  *
 */
+    int fd = open(outputfile, O_WRONLY | O_TRUNC | O_CREAT, 0644);
+    if (fd < 0) {
+        va_end(args);
+        return false;
+    }
 
+    fflush(stdout);
+    pid_t pid = fork();
+
+    if (pid == -1) 
+    {
+        close(fd);
+        va_end(args);
+        return false;
+    } 
+    else if (pid == 0) 
+    {
+        //Duplicates fd onto file descriptor 1 (STDOUT_FILENO). 
+        //From this moment on, anything the child writes to standard output (printfetc.) goes directly into outputfile instead of the terminal. 
+        //If dup2 fails (< 0), closes fd and exits with failure.
+        if (dup2(fd, STDOUT_FILENO) < 0) 
+        {
+            close(fd);
+            exit(EXIT_FAILURE);
+        }
+        close(fd);
+        execv(command[0], command);
+        exit(EXIT_FAILURE);
+    }
+
+    close(fd);
+
+    int status;
+    pid_t wait_ret = waitpid(pid, &status, 0);
     va_end(args);
 
-    return true;
+    if (wait_ret == -1) 
+    {
+        return false;
+    }
+
+    if ((WIFEXITED(status)) && (WEXITSTATUS(status) == 0)) 
+    {
+        return true;
+    }
+
+    return false;
 }
